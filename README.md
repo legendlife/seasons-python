@@ -1,12 +1,16 @@
-# Lakeside Seasons (`lakeside.py`)
+# Lakeside Seasons
 
-A self-contained, pure-procedural 24-bit TrueColor terminal animation rendered with NumPy. Watch a lakeside weeping willow tree, hanging wooden rope swing, and shimmering lake reflections morph continuously through **Summer -> Autumn -> Winter -> Spring**.
+Two self-contained, procedural 24-bit TrueColor terminal animations rendered with NumPy. Both feature shimmering lake reflections and cycle continuously through **Summer -> Autumn -> Winter -> Spring**:
+
+- `lakeside.py`: A lakeside weeping willow with a hanging wooden rope swing.
+- `lakeside_pine.py`: An evergreen pine, an animated meadow bunny, and a rabbit hole. In Winter, the pine becomes a decorated Christmas tree with lights, a star, and gifts while the bunny retreats into its burrow.
 
 ## Setup
 
 ```bash
 pip install -r requirements.txt
-python lakeside.py
+python lakeside.py        # Weeping willow lakeside edition
+python lakeside_pine.py   # Evergreen pine & Winter Christmas tree edition
 ```
 
 ## Terminal Recommendations
@@ -20,10 +24,10 @@ python lakeside.py
 
 | Key | Action |
 | --- | --- |
-| `1` | Smoothly transition to & lock **Summer** (sunbeams, lush canopy, fireflies) |
-| `2` | Smoothly transition to & lock **Autumn** (amber/crimson canopy, falling leaves) |
-| `3` | Smoothly transition to & lock **Winter** (bare frosted branches, snowbank, 2-layer snow) |
-| `4` | Smoothly transition to & lock **Spring** (pastel greens, pink blossoms, floating petals) |
+| `1` | Smoothly transition to & lock **Summer** (sunbeams, greenery, fireflies) |
+| `2` | Smoothly transition to & lock **Autumn** (warm colors, falling leaves) |
+| `3` | Smoothly transition to & lock **Winter** (snow and winter scenery; the pine edition adds Christmas lights and gifts) |
+| `4` | Smoothly transition to & lock **Spring** (fresh colors and floating petals) |
 | `M` | Toggle render style live (`block` square pixels vs `typo` character grid) |
 | `C` | Toggle automatic seasonal cycle on/off |
 | `Space` | Pause / resume animation |
@@ -33,8 +37,8 @@ python lakeside.py
 
 ```text
 python lakeside.py --style block --fps 35 --cycle-seconds 52
-python lakeside.py --style typo --ascii
-python lakeside.py --season winter
+python lakeside_pine.py --style typo --ascii
+python lakeside_pine.py --season winter
 python lakeside.py --width 140 --height 42
-python lakeside.py --headless-test 120
+python lakeside_pine.py --headless-test 120
 ```
