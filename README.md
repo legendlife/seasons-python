@@ -3,7 +3,7 @@
 Two self-contained, procedural 24-bit TrueColor terminal animations rendered with NumPy. Both feature shimmering lake reflections and cycle continuously through **Summer -> Autumn -> Winter -> Spring**:
 
 - `lakeside.py`: A lakeside weeping willow with a hanging wooden rope swing.
-- `lakeside_pine.py`: An evergreen pine, an animated meadow bunny, and a rabbit hole. In Winter, the pine becomes a decorated Christmas tree with lights, a star, and gifts while the bunny retreats into its burrow.
+- `lakeside_pine.py`: An evergreen pine, an animated meadow bunny, and a rabbit hole. Spring and Summer add meadow flowers, mushrooms, and stones. Toggle between day and night to see daytime birds, night stars and shooting stars, moonlit lake reflections, and a Winter aurora. In Winter, the pine becomes a decorated Christmas tree with lights, a star, and gifts while the bunny retreats into its burrow.
 
 ## Setup
 
@@ -30,6 +30,8 @@ python lakeside_pine.py   # Evergreen pine & Winter Christmas tree edition
 | `4` | Smoothly transition to & lock **Spring** (fresh colors and floating petals) |
 | `M` | Toggle render style live (`block` square pixels vs `typo` character grid) |
 | `C` | Toggle automatic seasonal cycle on/off |
+| `N` | Smoothly toggle between **Day** and **Night**, locking the time |
+| `D` | Toggle the automatic day/night cycle on/off |
 | `Space` | Pause / resume animation |
 | `Q` / `Esc` / `Ctrl+C` | Quit and restore terminal state |
 
@@ -39,6 +41,7 @@ python lakeside_pine.py   # Evergreen pine & Winter Christmas tree edition
 python lakeside.py --style block --fps 35 --cycle-seconds 52
 python lakeside_pine.py --style typo --ascii
 python lakeside_pine.py --season winter
+python lakeside_pine.py --time night --day-seconds 28
 python lakeside.py --width 140 --height 42
 python lakeside_pine.py --headless-test 120
 ```

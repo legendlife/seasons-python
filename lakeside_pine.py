@@ -1,4 +1,18 @@
 #!/usr/bin/env python3
+"""
+lakeside_pine.py — Procedural 24-bit TrueColor Terminal Animation (Pine / Christmas Tree Edition)
+
+Renders a scenic lakeside landscape with a layered evergreen pine tree on the
+right bank, an animated meadow bunny with its lakeside rabbit hole, shimmering
+day & night water reflections, and smooth continuous seasonal + day/night cycles:
+  - Seasons: Summer -> Autumn -> Winter -> Spring (Christmas tree & burrowing bunny in Winter)
+  - Day / Night: Sun & flying birds by day; twinkling stars, random shooting stars,
+    moonlight reflections, and Winter Aurora Borealis by night.
+
+Zero external assets: every frame is generated mathematically with NumPy.
+"""
+
+from __future__ import annotations
 
 import argparse
 import ctypes
@@ -7,7 +21,8 @@ import os
 import shutil
 import sys
 import time
-from collections import namedtuple
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -17,29 +32,54 @@ ASCII_RAMP = " .:-=+*#%@"
 SEASON_NAMES = ("Summer", "Autumn", "Winter", "Spring")
 
 
-SeasonPalette = namedtuple(
-    "SeasonPalette",
-    """
-    sky_top sky_mid sky_horizon cloud_color cloud_strength sun_pos sun_color
-    sunbeam_strength shore_color shore_foliage water_deep water_shallow
-    water_reflect_tint reflect_strength sparkle_color sparkle_weight bank_base
-    bank_highlight bank_shadow snow_cover dapple_strength fallen_leaves
-    trunk_dark trunk_light pine_dark pine_mid pine_tip pine_tip_strength
-    christmas_weight winter_burrow firefly_weight autumn_leaf_weight snow_weight
-    petal_weight
-    """,
-)
+@dataclass(frozen=True)
+class SeasonPalette:
+    sky_top: Tuple[float, float, float]
+    sky_mid: Tuple[float, float, float]
+    sky_horizon: Tuple[float, float, float]
+    cloud_color: Tuple[float, float, float]
+    cloud_strength: float
+    sun_pos: Tuple[float, float]
+    sun_color: Tuple[float, float, float]
+    sunbeam_strength: float
+    shore_color: Tuple[float, float, float]
+    shore_foliage: Tuple[float, float, float]
+    water_deep: Tuple[float, float, float]
+    water_shallow: Tuple[float, float, float]
+    water_reflect_tint: Tuple[float, float, float]
+    reflect_strength: float
+    sparkle_color: Tuple[float, float, float]
+    sparkle_weight: float
+    bank_base: Tuple[float, float, float]
+    bank_highlight: Tuple[float, float, float]
+    bank_shadow: Tuple[float, float, float]
+    snow_cover: float
+    dapple_strength: float
+    fallen_leaves: float
+    trunk_dark: Tuple[float, float, float]
+    trunk_light: Tuple[float, float, float]
+    pine_dark: Tuple[float, float, float]
+    pine_mid: Tuple[float, float, float]
+    pine_tip: Tuple[float, float, float]
+    pine_tip_strength: float
+    christmas_weight: float
+    winter_burrow: float
+    aurora_weight: float
+    firefly_weight: float
+    autumn_leaf_weight: float
+    snow_weight: float
+    petal_weight: float
 
 
-SEASON_PALETTES = (
-    # 0: Summer — bright sunlit sky, diagonal sunbeams, deep emerald pine, fireflies, hopping bunny
+SEASON_PALETTES: Tuple[SeasonPalette, ...] = (
+    # 0: Summer
     SeasonPalette(
         sky_top=(0.22, 0.55, 0.85),
         sky_mid=(0.48, 0.78, 0.92),
         sky_horizon=(0.84, 0.94, 0.85),
         cloud_color=(0.98, 0.99, 0.95),
         cloud_strength=0.22,
-        sun_pos=(0.24, 0.08),
+        sun_pos=(0.24, 0.11),
         sun_color=(1.00, 0.95, 0.72),
         sunbeam_strength=0.38,
         shore_color=(0.12, 0.30, 0.28),
@@ -47,7 +87,7 @@ SEASON_PALETTES = (
         water_deep=(0.08, 0.35, 0.50),
         water_shallow=(0.24, 0.62, 0.70),
         water_reflect_tint=(0.82, 0.94, 0.96),
-        reflect_strength=0.58,
+        reflect_strength=0.62,
         sparkle_color=(1.00, 0.99, 0.88),
         sparkle_weight=1.00,
         bank_base=(0.42, 0.75, 0.22),
@@ -64,12 +104,13 @@ SEASON_PALETTES = (
         pine_tip_strength=0.45,
         christmas_weight=0.00,
         winter_burrow=0.00,
+        aurora_weight=0.00,
         firefly_weight=1.00,
         autumn_leaf_weight=0.00,
         snow_weight=0.00,
         petal_weight=0.00,
     ),
-    # 1: Autumn — golden sunset sky, fiery distant shoreline, evergreen pine + falling leaves
+    # 1: Autumn
     SeasonPalette(
         sky_top=(0.34, 0.26, 0.50),
         sky_mid=(0.78, 0.48, 0.36),
@@ -84,7 +125,7 @@ SEASON_PALETTES = (
         water_deep=(0.18, 0.22, 0.34),
         water_shallow=(0.58, 0.40, 0.32),
         water_reflect_tint=(0.98, 0.78, 0.58),
-        reflect_strength=0.65,
+        reflect_strength=0.68,
         sparkle_color=(1.00, 0.86, 0.54),
         sparkle_weight=0.65,
         bank_base=(0.56, 0.42, 0.16),
@@ -101,29 +142,30 @@ SEASON_PALETTES = (
         pine_tip_strength=0.25,
         christmas_weight=0.00,
         winter_burrow=0.00,
+        aurora_weight=0.00,
         firefly_weight=0.00,
         autumn_leaf_weight=1.00,
         snow_weight=0.00,
         petal_weight=0.00,
     ),
-    # 2: Winter — twilight sky, snowbank, Christmas tree w/ lights & gifts, bunny in rabbit hole
+    # 2: Winter (Christmas tree in snow, Aurora Borealis on winter nights)
     SeasonPalette(
-        sky_top=(0.14, 0.22, 0.38),
-        sky_mid=(0.26, 0.38, 0.56),
-        sky_horizon=(0.52, 0.64, 0.78),
-        cloud_color=(0.74, 0.82, 0.92),
-        cloud_strength=0.22,
+        sky_top=(0.48, 0.62, 0.80),
+        sky_mid=(0.68, 0.78, 0.90),
+        sky_horizon=(0.86, 0.91, 0.96),
+        cloud_color=(0.94, 0.96, 1.00),
+        cloud_strength=0.24,
         sun_pos=(0.24, 0.16),
-        sun_color=(0.86, 0.92, 1.00),
-        sunbeam_strength=0.04,
-        shore_color=(0.14, 0.20, 0.30),
-        shore_foliage=(0.22, 0.30, 0.42),
-        water_deep=(0.10, 0.18, 0.30),
-        water_shallow=(0.24, 0.36, 0.52),
-        water_reflect_tint=(0.78, 0.86, 0.96),
-        reflect_strength=0.50,
+        sun_color=(1.00, 0.96, 0.88),
+        sunbeam_strength=0.10,
+        shore_color=(0.20, 0.28, 0.38),
+        shore_foliage=(0.30, 0.38, 0.50),
+        water_deep=(0.12, 0.22, 0.36),
+        water_shallow=(0.28, 0.42, 0.58),
+        water_reflect_tint=(0.84, 0.90, 0.98),
+        reflect_strength=0.58,
         sparkle_color=(0.96, 0.99, 1.00),
-        sparkle_weight=0.35,
+        sparkle_weight=0.40,
         bank_base=(0.86, 0.91, 0.98),
         bank_highlight=(0.98, 0.99, 1.00),
         bank_shadow=(0.54, 0.64, 0.78),
@@ -138,19 +180,20 @@ SEASON_PALETTES = (
         pine_tip_strength=0.25,
         christmas_weight=1.00,
         winter_burrow=1.00,
+        aurora_weight=1.00,
         firefly_weight=0.00,
         autumn_leaf_weight=0.00,
         snow_weight=1.00,
         petal_weight=0.00,
     ),
-    # 3: Spring — bright sky, fresh spring pine shoots, drifting pink petals, bunny emerges
+    # 3: Spring
     SeasonPalette(
         sky_top=(0.30, 0.62, 0.90),
         sky_mid=(0.56, 0.82, 0.96),
         sky_horizon=(0.94, 0.90, 0.88),
         cloud_color=(1.00, 0.97, 0.98),
         cloud_strength=0.25,
-        sun_pos=(0.24, 0.10),
+        sun_pos=(0.24, 0.11),
         sun_color=(1.00, 0.96, 0.86),
         sunbeam_strength=0.24,
         shore_color=(0.18, 0.36, 0.32),
@@ -158,7 +201,7 @@ SEASON_PALETTES = (
         water_deep=(0.12, 0.38, 0.56),
         water_shallow=(0.30, 0.64, 0.74),
         water_reflect_tint=(0.88, 0.92, 0.98),
-        reflect_strength=0.60,
+        reflect_strength=0.62,
         sparkle_color=(1.00, 0.97, 0.94),
         sparkle_weight=0.75,
         bank_base=(0.42, 0.74, 0.32),
@@ -175,6 +218,7 @@ SEASON_PALETTES = (
         pine_tip_strength=0.75,
         christmas_weight=0.00,
         winter_burrow=0.00,
+        aurora_weight=0.00,
         firefly_weight=0.00,
         autumn_leaf_weight=0.00,
         snow_weight=0.00,
@@ -183,13 +227,13 @@ SEASON_PALETTES = (
 )
 
 
-def _lerp_val(a, b, t):
+def _lerp_val(a: float, b: float, t: float) -> float:
     return a + (b - a) * t
 
 
 def _lerp_rgb(
-    a, b, t
-):
+    a: Tuple[float, float, float], b: Tuple[float, float, float], t: float
+) -> np.ndarray:
     return np.array(
         (
             a[0] + (b[0] - a[0]) * t,
@@ -200,9 +244,32 @@ def _lerp_rgb(
     )
 
 
+def compute_day_night_weights(day_phase: float) -> Tuple[float, float, str]:
+    """
+    Given day_phase in [0, 1) where 0.0 = noon/day, 0.25 = dusk, 0.50 = midnight, 0.75 = dawn:
+    Return (night_weight, twilight_weight, label).
+    """
+    p = day_phase % 1.0
+    raw = 0.5 - 0.5 * math.cos(2.0 * math.pi * p)
+    # Gentle plateau at pure day and pure night
+    u = min(1.0, max(0.0, (raw - 0.10) / 0.80))
+    night_w = u * u * (3.0 - 2.0 * u)
+    twilight_w = math.sin(math.pi * night_w) ** 1.35
+
+    if night_w < 0.15:
+        label = "Day"
+    elif night_w > 0.85:
+        label = "Night"
+    elif p < 0.5:
+        label = "Dusk"
+    else:
+        label = "Dawn"
+    return night_w, twilight_w, label
+
+
 def compute_season_blend(
-    cycle_phase,
-):
+    cycle_phase: float,
+) -> Tuple[int, int, float, Dict[str, object]]:
     """Interpolate palettes smoothly across Summer -> Autumn -> Winter -> Spring."""
     phase = cycle_phase % 4.0
     idx_a = int(phase) % 4
@@ -218,7 +285,7 @@ def compute_season_blend(
     pa = SEASON_PALETTES[idx_a]
     pb = SEASON_PALETTES[idx_b]
 
-    params = {
+    params: Dict[str, object] = {
         "sky_top": _lerp_rgb(pa.sky_top, pb.sky_top, t),
         "sky_mid": _lerp_rgb(pa.sky_mid, pb.sky_mid, t),
         "sky_horizon": _lerp_rgb(pa.sky_horizon, pb.sky_horizon, t),
@@ -254,6 +321,7 @@ def compute_season_blend(
         "pine_tip_strength": _lerp_val(pa.pine_tip_strength, pb.pine_tip_strength, t),
         "christmas_weight": _lerp_val(pa.christmas_weight, pb.christmas_weight, t),
         "winter_burrow": _lerp_val(pa.winter_burrow, pb.winter_burrow, t),
+        "aurora_weight": _lerp_val(pa.aurora_weight, pb.aurora_weight, t),
         "firefly_weight": _lerp_val(pa.firefly_weight, pb.firefly_weight, t),
         "autumn_leaf_weight": _lerp_val(
             pa.autumn_leaf_weight, pb.autumn_leaf_weight, t
@@ -265,12 +333,12 @@ def compute_season_blend(
 
 
 def _cubic_bezier(
-    p0,
-    p1,
-    p2,
-    p3,
-    s,
-):
+    p0: Tuple[float, float],
+    p1: Tuple[float, float],
+    p2: Tuple[float, float],
+    p3: Tuple[float, float],
+    s: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray]:
     u = 1.0 - s
     x = (
         (u**3) * p0[0]
@@ -290,7 +358,7 @@ def _cubic_bezier(
 class SceneGeometry:
     """Precomputes coordinate grids, distant shore, bank, pine tree, rabbit hole, and Christmas decor."""
 
-    def __init__(self, ph, pw, halfblock = True):
+    def __init__(self, ph: int, pw: int, halfblock: bool = True) -> None:
         self.ph = ph
         self.pw = pw
         self.halfblock = halfblock
@@ -304,7 +372,6 @@ class SceneGeometry:
         self.horizon_y = 0.455
         self.horizon_row = int(round(self.horizon_y * (ph - 1)))
 
-        # Distant shoreline & pine-studded ridge
         x_row = self.x_1d[0]
         shore_wave = (
             0.015 * np.sin(x_row * 7.5 + 0.3)
@@ -321,7 +388,6 @@ class SceneGeometry:
             self.y_grid < (self.horizon_y - 0.008)
         )
 
-        # Foreground sloped bank: lower on left cove (0.74), slightly raised on right under pine (0.71)
         bank_curve = (
             0.745
             - 0.032 * np.exp(-((x_row - 0.80) / 0.24) ** 2)
@@ -351,7 +417,6 @@ class SceneGeometry:
             1.0,
         )
 
-        # Cast shadow under the pine tree on the right bank
         sh_dx = (self.x_grid - 0.78) / 0.24
         sh_dy = (self.y_grid - 0.81) / 0.10
         self.pine_shadow = np.clip(1.0 - np.hypot(sh_dx, sh_dy), 0.0, 1.0) ** 1.2
@@ -366,12 +431,10 @@ class SceneGeometry:
             1.0,
         )
 
-        # Pine tree geometry
         self.tree_cx = 0.78
         self.tree_apex_y = 0.11
         self.tree_base_y = 0.69
 
-        # Rabbit hole on foreground bank (left-center meadow)
         self.hole_x = 0.36
         self.hole_y = 0.845
         h_dx = ((self.x_grid - self.hole_x) * self.aspect) / 0.068
@@ -379,7 +442,6 @@ class SceneGeometry:
         hole_dist = np.hypot(h_dx, h_dy)
         self.burrow_mound_mask = (hole_dist <= 1.45) & (hole_dist > 0.95)
         self.burrow_open_mask = hole_dist <= 0.95
-        # Foreground lip below burrow opening occludes the bunny as it descends!
         self.burrow_clip_y = self.hole_y + 0.014
 
         self._build_pine_geometry()
@@ -387,14 +449,14 @@ class SceneGeometry:
 
     def _eval_tapered_curve(
         self,
-        p0,
-        p1,
-        p2,
-        p3,
-        r_start,
-        r_end,
-        samples = 60,
-    ):
+        p0: Tuple[float, float],
+        p1: Tuple[float, float],
+        p2: Tuple[float, float],
+        p3: Tuple[float, float],
+        r_start: float,
+        r_end: float,
+        samples: int = 60,
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         s_vals = np.linspace(0.0, 1.0, samples, dtype=np.float32)
         cx, cy = _cubic_bezier(p0, p1, p2, p3, s_vals)
         cr = r_start + (r_end - r_start) * (s_vals**0.85)
@@ -423,8 +485,7 @@ class SceneGeometry:
         )
         return best_norm_dist, best_s, signed_side
 
-    def _build_pine_geometry(self):
-        # Clean sturdy pine trunk firmly planted at y = 0.785
+    def _build_pine_geometry(self) -> None:
         trunk_d, trunk_s, trunk_side = self._eval_tapered_curve(
             (self.tree_cx, 0.785),
             (self.tree_cx, 0.66),
@@ -439,7 +500,6 @@ class SceneGeometry:
         lit = np.clip(0.55 - 0.40 * trunk_side, 0.15, 1.0)
         self.bark_shade = np.clip(0.25 + 0.60 * bark * lit, 0.0, 1.0)
 
-        # Conical 6-tier evergreen pine foliage (symmetrical & full)
         self.pine_mask = np.zeros((self.ph, self.pw), dtype=bool)
         self.pine_snow_mask = np.zeros((self.ph, self.pw), dtype=bool)
         self.pine_tip_mask = np.zeros((self.ph, self.pw), dtype=bool)
@@ -447,7 +507,7 @@ class SceneGeometry:
 
         dx_c = (self.x_grid - self.tree_cx) * self.aspect
         n_tiers = 6
-        tiers = []
+        tiers: List[Tuple[float, float, float]] = []
         for k in range(n_tiers):
             frac0 = k / n_tiers
             frac1 = (k + 1.38) / n_tiers
@@ -491,10 +551,10 @@ class SceneGeometry:
             self.pine_snow_mask = np.where(in_tier, snow_edge, self.pine_snow_mask)
             self.pine_tip_mask = np.where(in_tier, tip_edge, self.pine_tip_mask)
 
-    def _build_christmas_decor(self):
-        garland_x = []
-        garland_y = []
-        bulb_coords = []
+    def _build_christmas_decor(self) -> None:
+        garland_x: List[np.ndarray] = []
+        garland_y: List[np.ndarray] = []
+        bulb_coords: List[Tuple[float, float, int, float, float]] = []
         rng = np.random.default_rng(2026)
 
         festoon_specs = [
@@ -533,10 +593,7 @@ class SceneGeometry:
 
         self.star_pos = (self.tree_cx, self.tree_apex_y - 0.012)
 
-        # Grounded gift boxes resting firmly on the snowbank around the trunk base (y ~ 0.79-0.81)!
-        # Format: (x0, y0, x1, y1, box_rgb, ribbon_rgb)
         self.gifts = [
-            # Left crimson/gold gift beside trunk base
             (
                 self.tree_cx - 0.072,
                 0.752,
@@ -545,7 +602,6 @@ class SceneGeometry:
                 np.array([0.85, 0.16, 0.18], dtype=np.float32),
                 np.array([0.98, 0.84, 0.28], dtype=np.float32),
             ),
-            # Right sapphire/white gift beside trunk base
             (
                 self.tree_cx + 0.024,
                 0.756,
@@ -554,7 +610,6 @@ class SceneGeometry:
                 np.array([0.16, 0.42, 0.86], dtype=np.float32),
                 np.array([0.96, 0.96, 0.98], dtype=np.float32),
             ),
-            # Front gold/red gift nestled right in front of the bottom of the trunk
             (
                 self.tree_cx - 0.022,
                 0.774,
@@ -567,22 +622,25 @@ class SceneGeometry:
 
 
 class ParticleSystem:
-    """Manages seasonal particles: sparkles, fireflies, autumn leaves, 2-layer snow, spring petals."""
+    """Manages weather particles, daytime birds, night stars, and shooting stars."""
 
-    def __init__(self, seed = 2026):
+    def __init__(self, seed: int = 2026) -> None:
         self.rng = np.random.default_rng(seed)
 
-        self.n_sparkles = 44
+        # Water sparkles
+        self.n_sparkles = 38
         self.sp_x = self.rng.uniform(0.02, 0.70, self.n_sparkles).astype(np.float32)
         self.sp_yf = self.rng.uniform(0.05, 0.94, self.n_sparkles).astype(np.float32)
         self.sp_phase = self.rng.uniform(0, 2 * np.pi, self.n_sparkles).astype(np.float32)
         self.sp_speed = self.rng.uniform(1.8, 4.4, self.n_sparkles).astype(np.float32)
 
-        self.n_fireflies = 26
+        # Summer fireflies
+        self.n_fireflies = 24
         self.ff_x = self.rng.uniform(0.04, 0.92, self.n_fireflies).astype(np.float32)
         self.ff_y = self.rng.uniform(0.24, 0.90, self.n_fireflies).astype(np.float32)
         self.ff_phase = self.rng.uniform(0, 2 * np.pi, self.n_fireflies).astype(np.float32)
 
+        # Autumn leaves
         self.n_leaves = 44
         self.lf_x = self.rng.uniform(0.0, 0.95, self.n_leaves).astype(np.float32)
         self.lf_y = self.rng.uniform(0.05, 0.98, self.n_leaves).astype(np.float32)
@@ -590,26 +648,49 @@ class ParticleSystem:
         self.lf_phase = self.rng.uniform(0, 2 * np.pi, self.n_leaves).astype(np.float32)
         self.lf_tint = self.rng.uniform(0.0, 1.0, self.n_leaves).astype(np.float32)
 
-        self.n_snow_bg = 65
+        # Winter snow (background 1x1 + foreground 2x2)
+        self.n_snow_bg = 56
         self.sb_x = self.rng.uniform(0.0, 1.0, self.n_snow_bg).astype(np.float32)
         self.sb_y = self.rng.uniform(0.0, 1.0, self.n_snow_bg).astype(np.float32)
         self.sb_vy = self.rng.uniform(0.09, 0.16, self.n_snow_bg).astype(np.float32)
         self.sb_phase = self.rng.uniform(0, 2 * np.pi, self.n_snow_bg).astype(np.float32)
 
-        self.n_snow_fg = 26
+        self.n_snow_fg = 22
         self.sf_x = self.rng.uniform(0.0, 1.0, self.n_snow_fg).astype(np.float32)
         self.sf_y = self.rng.uniform(0.0, 1.0, self.n_snow_fg).astype(np.float32)
         self.sf_vy = self.rng.uniform(0.16, 0.25, self.n_snow_fg).astype(np.float32)
         self.sf_phase = self.rng.uniform(0, 2 * np.pi, self.n_snow_fg).astype(np.float32)
 
-        self.n_petals = 40
+        # Spring petals
+        self.n_petals = 34
         self.pt_x = self.rng.uniform(0.0, 1.0, self.n_petals).astype(np.float32)
         self.pt_y = self.rng.uniform(0.0, 1.0, self.n_petals).astype(np.float32)
         self.pt_vy = self.rng.uniform(0.06, 0.12, self.n_petals).astype(np.float32)
         self.pt_phase = self.rng.uniform(0, 2 * np.pi, self.n_petals).astype(np.float32)
         self.pt_tint = self.rng.uniform(0.0, 1.0, self.n_petals).astype(np.float32)
 
-    def step(self, dt, t):
+        # Daytime birds (flocking across sky)
+        self.n_birds = 7
+        self.bd_x = np.array([0.12, 0.16, 0.20, 0.24, 0.55, 0.59, 0.63], dtype=np.float32)
+        self.bd_y = np.array([0.16, 0.13, 0.15, 0.18, 0.22, 0.19, 0.23], dtype=np.float32)
+        self.bd_vx = np.array([0.055, 0.055, 0.055, 0.055, 0.045, 0.045, 0.045], dtype=np.float32)
+        self.bd_phase = self.rng.uniform(0, 2 * np.pi, self.n_birds).astype(np.float32)
+
+        # Night stars
+        self.n_stars = 64
+        self.st_x = self.rng.uniform(0.01, 0.99, self.n_stars).astype(np.float32)
+        self.st_y = self.rng.uniform(0.02, 0.40, self.n_stars).astype(np.float32)
+        self.st_phase = self.rng.uniform(0, 2 * np.pi, self.n_stars).astype(np.float32)
+        self.st_speed = self.rng.uniform(1.4, 3.8, self.n_stars).astype(np.float32)
+        self.st_tint = self.rng.uniform(0.0, 1.0, self.n_stars).astype(np.float32)
+
+        # Shooting stars (2 independent random meteor slots)
+        self.meteors: List[Dict[str, float]] = [
+            {"active": 0.0, "x": 0.0, "y": 0.0, "vx": 0.0, "vy": 0.0, "life": 0.0, "max_life": 1.0, "cooldown": 1.4},
+            {"active": 0.0, "x": 0.0, "y": 0.0, "vx": 0.0, "vy": 0.0, "life": 0.0, "max_life": 1.0, "cooldown": 3.8},
+        ]
+
+    def step(self, dt: float, t: float, night_w: float) -> None:
         self.sp_x = (self.sp_x + 0.006 * dt) % 0.70
 
         self.ff_x = (self.ff_x + (0.022 * np.sin(t * 0.9 + self.ff_phase)) * dt) % 0.95
@@ -647,59 +728,134 @@ class ParticleSystem:
             self.pt_x + (0.045 + 0.028 * np.sin(t * 1.7 + self.pt_phase)) * dt
         ) % 1.0
 
+        # Daytime birds glide across sky
+        self.bd_x = (self.bd_x + self.bd_vx * dt) % 1.08
+        wrap_b = self.bd_x > 1.04
+        if np.any(wrap_b):
+            self.bd_x[wrap_b] -= 1.08
+
+        # Random shooting stars at night
+        for m in self.meteors:
+            if m["active"] > 0.5:
+                m["x"] += m["vx"] * dt
+                m["y"] += m["vy"] * dt
+                m["life"] += dt
+                if m["life"] >= m["max_life"] or m["y"] > 0.42 or m["x"] < -0.05 or m["x"] > 1.05:
+                    m["active"] = 0.0
+                    m["cooldown"] = float(self.rng.uniform(2.2, 6.0))
+            else:
+                if night_w > 0.35:
+                    m["cooldown"] -= dt
+                    if m["cooldown"] <= 0.0:
+                        m["active"] = 1.0
+                        from_right = bool(self.rng.random() < 0.6)
+                        m["x"] = float(self.rng.uniform(0.35, 0.92) if from_right else self.rng.uniform(0.08, 0.55))
+                        m["y"] = float(self.rng.uniform(0.03, 0.16))
+                        speed_x = float(self.rng.uniform(0.36, 0.54))
+                        m["vx"] = -speed_x if from_right else speed_x
+                        m["vy"] = float(self.rng.uniform(0.14, 0.24))
+                        m["life"] = 0.0
+                        m["max_life"] = float(self.rng.uniform(0.65, 1.05))
+
 
 CHRISTMAS_BULB_COLORS = np.array(
     [
-        [1.00, 0.18, 0.20],  # ruby red
-        [1.00, 0.84, 0.22],  # warm gold
-        [0.18, 0.96, 0.42],  # emerald green
-        [0.26, 0.64, 1.00],  # sapphire blue
-        [1.00, 0.36, 0.86],  # festive magenta
+        [1.00, 0.18, 0.20],
+        [1.00, 0.84, 0.22],
+        [0.18, 0.96, 0.42],
+        [0.26, 0.64, 1.00],
+        [1.00, 0.36, 0.86],
     ],
     dtype=np.float32,
 )
 
 
+def _draw_ground_details(buf, geom, palette, ambient_mul):
+    detail_weight = max(float(palette["firefly_weight"]), float(palette["petal_weight"]))
+    detail_weight *= 1.0 - max(float(palette["fallen_leaves"]), float(palette["snow_cover"]))
+    if detail_weight <= 0.02:
+        return
+
+    ph, pw = geom.ph, geom.pw
+
+    def paint(x, y, color):
+        if 0 <= x < pw and 0 <= y < ph and geom.bank_mask[y, x]:
+            color = color * ambient_mul
+            buf[y, x] = buf[y, x] * (1.0 - detail_weight) + color * detail_weight
+
+    stem = np.array([0.18, 0.34, 0.12], dtype=np.float32)
+    centers = (
+        (0.07, 0.82, np.array([0.98, 0.50, 0.72], dtype=np.float32)),
+        (0.14, 0.88, np.array([1.00, 0.78, 0.24], dtype=np.float32)),
+        (0.50, 0.84, np.array([0.66, 0.48, 0.96], dtype=np.float32)),
+        (0.56, 0.90, np.array([0.98, 0.48, 0.62], dtype=np.float32)),
+        (0.63, 0.82, np.array([1.00, 0.78, 0.24], dtype=np.float32)),
+        (0.68, 0.89, np.array([0.70, 0.52, 0.96], dtype=np.float32)),
+    )
+    stem_height = max(2, int(round(ph * 0.025)))
+    center_color = np.array([1.00, 0.90, 0.38], dtype=np.float32)
+
+    for x, y, petal_color in centers:
+        px = int(round(x * (pw - 1)))
+        py = int(round(y * (ph - 1)))
+        for offset in range(1, stem_height + 1):
+            paint(px, py + offset, stem)
+        paint(px - 1, py + stem_height - 1, stem)
+        paint(px + 1, py + stem_height, stem)
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            paint(px + dx, py + dy, petal_color)
+        paint(px, py, center_color)
+
+    mushroom_cap = np.array([0.72, 0.25, 0.15], dtype=np.float32)
+    mushroom_stem = np.array([0.92, 0.82, 0.62], dtype=np.float32)
+    for x, y in ((0.11, 0.93), (0.59, 0.95)):
+        px = int(round(x * (pw - 1)))
+        py = int(round(y * (ph - 1)))
+        paint(px, py, mushroom_cap)
+        paint(px - 1, py + 1, mushroom_cap)
+        paint(px, py + 1, mushroom_cap)
+        paint(px + 1, py + 1, mushroom_cap)
+        paint(px, py + 2, mushroom_stem)
+
+    stone = np.array([0.42, 0.40, 0.34], dtype=np.float32)
+    stone_highlight = np.array([0.58, 0.54, 0.44], dtype=np.float32)
+    for x, y in ((0.22, 0.95), (0.48, 0.96), (0.66, 0.95)):
+        px = int(round(x * (pw - 1)))
+        py = int(round(y * (ph - 1)))
+        paint(px - 1, py, stone)
+        paint(px, py - 1, stone_highlight)
+        paint(px, py, stone)
+        paint(px + 1, py, stone)
+
+
 def _draw_bunny_and_hole(
-    buf,
-    geom,
-    t,
-    winter_burrow,
-    snow_cover,
-):
-    """
-    Draw the rabbit hole on the foreground bank and animate the bunny hopping
-    across the meadow (Summer/Autumn/Spring) or hopping to & descending down
-    into its rabbit hole as Winter arrives.
-    Returns status label for the HUD.
-    """
-    # 1. Draw Rabbit Hole Mound + Dark Burrow Opening
+    buf: np.ndarray,
+    geom: SceneGeometry,
+    t: float,
+    winter_burrow: float,
+    snow_cover: float,
+    ambient_mul: np.ndarray,
+) -> str:
     mound_col = (
         np.array([0.42, 0.30, 0.18], dtype=np.float32) * (1.0 - snow_cover)
         + np.array([0.82, 0.88, 0.96], dtype=np.float32) * snow_cover
-    )
-    burrow_dark = np.array([0.07, 0.05, 0.04], dtype=np.float32)
+    ) * ambient_mul
+    burrow_dark = np.array([0.05, 0.04, 0.04], dtype=np.float32)
 
     buf[geom.burrow_mound_mask] = (
         buf[geom.burrow_mound_mask] * 0.25 + mound_col * 0.75
     )
     buf[geom.burrow_open_mask] = burrow_dark
 
-    # 2. Compute Bunny Anchor Position, Facing Direction & Burrow Progress
-    # Hop motion when outside: smooth figure-8 / back-and-forth hops along bank
     hop_cycle = t * 1.45
     hop_phase = hop_cycle % math.pi
     hop_arc = math.sin(hop_phase) ** 0.85
-    # Gentle wandering x between 0.18 and 0.46 (centered near 0.32)
     wander_s = math.sin(t * 0.48)
     wander_vel = math.cos(t * 0.48)
     free_x = 0.30 + 0.13 * wander_s
     free_y = 0.845 - 0.032 * hop_arc
     facing = 1.0 if wander_vel >= 0.0 else -1.0
 
-    # Seasonal burrow transition:
-    # 0.00..0.38 -> hops toward hole (geom.hole_x, geom.hole_y - 0.01)
-    # 0.38..0.95 -> descends smoothly down into the burrow behind front lip!
     if winter_burrow <= 0.04:
         bx, by = free_x, free_y
         sink_t = 0.0
@@ -715,7 +871,6 @@ def _draw_bunny_and_hole(
     else:
         bx = geom.hole_x
         sink_t = min(1.0, (winter_burrow - 0.38) / 0.54)
-        # Descend vertically into the hole until ears disappear below burrow_clip_y
         by = (geom.hole_y - 0.006) + 0.092 * sink_t
         facing = -1.0
         status = "In Burrow" if sink_t >= 0.92 else "Entering Hole"
@@ -723,7 +878,6 @@ def _draw_bunny_and_hole(
     if sink_t >= 0.98:
         return status
 
-    # 3. Draw Bunny Shadow on Ground (fades as bunny hops high or enters hole)
     sh_alpha = max(0.0, (1.0 - hop_arc * 0.45) * (1.0 - sink_t * 1.4)) * 0.45
     if sh_alpha > 0.03:
         s_dx = ((geom.x_grid - bx) * geom.aspect) / 0.026
@@ -731,13 +885,11 @@ def _draw_bunny_and_hole(
         sh_mask = (np.hypot(s_dx, s_dy) <= 1.0) & (geom.y_grid <= geom.burrow_clip_y)
         buf[sh_mask] = buf[sh_mask] * (1.0 - sh_alpha)
 
-    # 4. Rasterize Cute Procedural Bunny (occluded below burrow_clip_y when descending!)
-    fur_light = np.array([0.96, 0.92, 0.86], dtype=np.float32)
-    fur_mid = np.array([0.84, 0.78, 0.71], dtype=np.float32)
-    ear_pink = np.array([0.96, 0.68, 0.74], dtype=np.float32)
+    fur_light = np.array([0.96, 0.92, 0.86], dtype=np.float32) * ambient_mul
+    fur_mid = np.array([0.84, 0.78, 0.71], dtype=np.float32) * ambient_mul
+    ear_pink = np.array([0.96, 0.68, 0.74], dtype=np.float32) * ambient_mul
     eye_col = np.array([0.10, 0.08, 0.08], dtype=np.float32)
 
-    # Occlusion mask: when near/inside burrow, anything below burrow_clip_y is hidden inside earth
     if winter_burrow >= 0.30:
         clip_mask = geom.y_grid <= geom.burrow_clip_y
     else:
@@ -746,21 +898,17 @@ def _draw_bunny_and_hole(
     dx_a = (geom.x_grid - bx) * geom.aspect
     dy_a = geom.y_grid - by
 
-    # Soft rounded body
     body_d = np.hypot(dx_a / 0.025, (dy_a + 0.018) / 0.021)
     body_mask = (body_d <= 1.0) & clip_mask
 
-    # Fluffy cotton tail at rear
     tail_x = -facing * 0.024
     tail_d = np.hypot((dx_a - tail_x) / 0.011, (dy_a + 0.014) / 0.011)
     tail_mask = (tail_d <= 1.0) & clip_mask
 
-    # Cute round head slightly forward & up
     head_x = facing * 0.019
     head_d = np.hypot((dx_a - head_x) / 0.017, (dy_a + 0.036) / 0.017)
     head_mask = (head_d <= 1.0) & clip_mask
 
-    # Two expressive ears with subtle twitch
     ear_wig = 0.003 * math.sin(t * 4.5)
     ear1_d = np.hypot(
         (dx_a - (head_x - facing * 0.005 + ear_wig)) / 0.0055,
@@ -773,7 +921,6 @@ def _draw_bunny_and_hole(
     ears_mask = ((ear1_d <= 1.0) | (ear2_d <= 1.0)) & clip_mask
     inner_ear_mask = ((ear1_d <= 0.50) | (ear2_d <= 0.50)) & clip_mask
 
-    # Shade fur softly (top bright, underside warm shadow)
     fur_col_grid = np.where(
         (dy_a[:, :, None] < -0.015),
         fur_light[None, None, :],
@@ -786,7 +933,6 @@ def _draw_bunny_and_hole(
     buf[tail_mask] = fur_light
     buf[head_mask] = fur_light
 
-    # Tiny dark eye & pink nose
     ph, pw, _ = buf.shape
     eye_px = int(round((bx + (head_x + facing * 0.007) / geom.aspect) * (pw - 1)))
     eye_py = int(round((by - 0.039) * (ph - 1)))
@@ -810,19 +956,32 @@ def _draw_bunny_and_hole(
 
 
 def render_frame(
-    geom,
-    particles,
-    t,
-    cycle_phase,
-):
+    geom: SceneGeometry,
+    particles: ParticleSystem,
+    t: float,
+    cycle_phase: float,
+    day_phase: float,
+) -> Tuple[np.ndarray, Dict[str, object]]:
     ph, pw = geom.ph, geom.pw
     _, _, _, p = compute_season_blend(cycle_phase)
+    night_w, twilight_w, tod_label = compute_day_night_weights(day_phase)
+    day_w = 1.0 - night_w
+
+    # Ambient light multiplier for non-emissive terrain/tree/bunny at night (moonlit blue-silver)
+    ambient_mul = np.array(
+        [
+            1.0 - 0.66 * night_w,
+            1.0 - 0.58 * night_w,
+            1.0 - 0.40 * night_w,
+        ],
+        dtype=np.float32,
+    )
 
     buf = np.zeros((ph, pw, 3), dtype=np.float32)
     h_row = geom.horizon_row
 
     # ------------------------------------------------------------------
-    # 1. Sky Gradient, Clouds & Sun Glow
+    # 1. Sky Gradient (Day -> Dusk/Dawn -> Starry Night) + Aurora + Sun/Moon + Birds
     # ------------------------------------------------------------------
     sky_y = geom.y_grid[:h_row, :] / max(geom.horizon_y, 1e-4)
     sky_x = geom.x_grid[:h_row, :]
@@ -831,10 +990,27 @@ def render_frame(
     top_t = np.clip(sky_y / mid_split, 0.0, 1.0)[:, :, None]
     bot_t = np.clip((sky_y - mid_split) / (1.0 - mid_split), 0.0, 1.0)[:, :, None]
 
-    upper_sky = p["sky_top"][None, None, :] * (1.0 - top_t) + p["sky_mid"][None, None, :] * top_t
-    lower_sky = p["sky_mid"][None, None, :] * (1.0 - bot_t) + p["sky_horizon"][None, None, :] * bot_t
+    # Blend season sky with deep starry night sky
+    night_top = np.array([0.02, 0.04, 0.11], dtype=np.float32)
+    night_mid = np.array([0.06, 0.10, 0.22], dtype=np.float32)
+    night_hor = np.array([0.12, 0.18, 0.32], dtype=np.float32)
+
+    sky_top_col = p["sky_top"] * day_w + night_top * night_w
+    sky_mid_col = p["sky_mid"] * day_w + night_mid * night_w
+    sky_hor_col = p["sky_horizon"] * day_w + night_hor * night_w
+
+    # Warm dusk/dawn glow along horizon & mid sky
+    if twilight_w > 0.02:
+        dusk_mid = np.array([0.64, 0.34, 0.48], dtype=np.float32)
+        dusk_hor = np.array([0.96, 0.54, 0.36], dtype=np.float32)
+        sky_mid_col = sky_mid_col * (1.0 - 0.55 * twilight_w) + dusk_mid * (0.55 * twilight_w)
+        sky_hor_col = sky_hor_col * (1.0 - 0.72 * twilight_w) + dusk_hor * (0.72 * twilight_w)
+
+    upper_sky = sky_top_col[None, None, :] * (1.0 - top_t) + sky_mid_col[None, None, :] * top_t
+    lower_sky = sky_mid_col[None, None, :] * (1.0 - bot_t) + sky_hor_col[None, None, :] * bot_t
     sky_rgb = np.where((sky_y < mid_split)[:, :, None], upper_sky, lower_sky)
 
+    # Clouds (lit during day, tinted warm at twilight, faint dark wisps at night)
     cloud_n = (
         0.55 * np.sin(sky_x * 8.0 + t * 0.12 + np.sin(sky_y * 6.0) * 1.3)
         + 0.30 * np.sin(sky_x * 19.0 - t * 0.08 + sky_y * 12.0)
@@ -843,15 +1019,124 @@ def render_frame(
     cloud_band = np.clip((cloud_n - 0.15) * 1.4, 0.0, 1.0) * np.exp(
         -((sky_y - 0.40) / 0.40) ** 2
     )
-    cloud_alpha = (cloud_band * float(p["cloud_strength"]))[:, :, None]
-    sky_rgb = sky_rgb * (1.0 - cloud_alpha) + p["cloud_color"][None, None, :] * cloud_alpha
+    cloud_col = p["cloud_color"] * day_w + np.array([0.16, 0.22, 0.36], dtype=np.float32) * night_w
+    if twilight_w > 0.02:
+        cloud_col = cloud_col * (1.0 - 0.65 * twilight_w) + np.array([1.0, 0.64, 0.46], dtype=np.float32) * (0.65 * twilight_w)
+    cloud_alpha = (cloud_band * float(p["cloud_strength"]) * (0.35 + 0.65 * day_w))[:, :, None]
+    sky_rgb = sky_rgb * (1.0 - cloud_alpha) + cloud_col[None, None, :] * cloud_alpha
 
+    # Twinkling Night Stars
+    active_stars = 0
+    if night_w > 0.12:
+        star_twinkle = 0.55 + 0.45 * np.sin(t * particles.st_speed + particles.st_phase)
+        stx = np.round(particles.st_x * (pw - 1)).astype(np.int32)
+        sty = np.round(particles.st_y * (ph - 1)).astype(np.int32)
+        ok_st = (stx >= 0) & (stx < pw) & (sty >= 0) & (sty < h_row)
+        stx, sty = stx[ok_st], sty[ok_st]
+        active_stars = int(len(stx))
+        st_b = (star_twinkle[ok_st] * night_w)[:, None]
+        tints = particles.st_tint[ok_st][:, None]
+        cool_s = np.array([0.78, 0.88, 1.00], dtype=np.float32)[None, :]
+        warm_s = np.array([1.00, 0.94, 0.78], dtype=np.float32)[None, :]
+        s_col = cool_s * (1.0 - tints) + warm_s * tints
+        sky_rgb[sty, stx] = np.clip(sky_rgb[sty, stx] + s_col * st_b * 0.90, 0.0, 1.0)
+
+    # Winter Night Aurora Borealis (curtains rippling across sky + reflected in lake!)
+    aurora_str = float(p["aurora_weight"]) * night_w
+    if aurora_str > 0.04:
+        # Sweeping curtain wave across upper sky
+        ribbon_y = (
+            0.34
+            + 0.12 * np.sin(sky_x * 6.5 + t * 0.45)
+            + 0.06 * np.cos(sky_x * 13.0 - t * 0.32)
+        )
+        curtain_env = np.exp(-(((sky_y - ribbon_y) / 0.24) ** 2))
+        rays = (0.45 + 0.55 * np.sin(sky_x * 38.0 + t * 1.15 + np.sin(sky_y * 6.0) * 1.8) ** 2)
+        shimmer = np.clip(curtain_env * rays * aurora_str * 0.85, 0.0, 1.0)
+        height_blend = np.clip((ribbon_y - sky_y + 0.15) / 0.40, 0.0, 1.0)
+
+        aur_green = np.array([0.14, 0.96, 0.56], dtype=np.float32)[None, None, :]
+        aur_cyan = np.array([0.16, 0.84, 0.94], dtype=np.float32)[None, None, :]
+        aur_violet = np.array([0.66, 0.26, 0.94], dtype=np.float32)[None, None, :]
+        aur_col = np.where(
+            height_blend[:, :, None] < 0.5,
+            aur_green * (1.0 - height_blend[:, :, None] * 2.0) + aur_cyan * (height_blend[:, :, None] * 2.0),
+            aur_cyan * (2.0 - height_blend[:, :, None] * 2.0) + aur_violet * (height_blend[:, :, None] * 2.0 - 1.0),
+        )
+        sky_rgb = np.clip(sky_rgb + aur_col * shimmer[:, :, None] * 0.72, 0.0, 1.0)
+
+    # Random Shooting Stars at Night
+    if night_w > 0.20:
+        for m in particles.meteors:
+            if m["active"] > 0.5:
+                fade = math.sin(math.pi * min(1.0, m["life"] / max(m["max_life"], 0.1)))
+                tail_steps = 8
+                for k in range(tail_steps):
+                    frac = k / float(tail_steps)
+                    mx = m["x"] - m["vx"] * 0.09 * frac
+                    my = m["y"] - m["vy"] * 0.09 * frac
+                    ix = int(round(mx * (pw - 1)))
+                    iy = int(round(my * (ph - 1)))
+                    if 0 <= ix < pw and 0 <= iy < h_row:
+                        w_m = (1.0 - frac) ** 1.4 * fade * night_w
+                        sky_rgb[iy, ix] = np.clip(
+                            sky_rgb[iy, ix] + np.array([0.85, 0.95, 1.00], dtype=np.float32) * w_m,
+                            0.0,
+                            1.0,
+                        )
+
+    # Daytime Sun Disc + Halo (fades out at dusk/night)
     sx, sy = p["sun_pos"]
-    sdx = (sky_x - sx) * geom.aspect
-    sdy = sky_y * geom.horizon_y - sy
-    sdist = np.hypot(sdx, sdy)
-    sun_halo = np.exp(-((sdist / 0.24) ** 2)) * 0.42 + np.exp(-((sdist / 0.07) ** 2)) * 0.55
-    sky_rgb += p["sun_color"][None, None, :] * (sun_halo[:, :, None] * 0.45)
+    # Gently dip sun slightly toward horizon during dusk/dawn
+    sun_y_eff = sy + 0.10 * twilight_w + 0.22 * night_w
+    if day_w > 0.04 or twilight_w > 0.04:
+        sdx = (sky_x - sx) * geom.aspect
+        sdy = sky_y * geom.horizon_y - sun_y_eff
+        sdist = np.hypot(sdx, sdy)
+        sun_disc = np.exp(-((sdist / 0.028) ** 2))
+        sun_halo = np.exp(-((sdist / 0.14) ** 2)) * 0.42
+        sun_vis = max(day_w, twilight_w * 0.65) * (1.0 - night_w * 0.9)
+        sun_c = p["sun_color"] * (1.0 - 0.35 * twilight_w) + np.array([1.0, 0.55, 0.25], dtype=np.float32) * (0.35 * twilight_w)
+        sky_rgb = np.clip(
+            sky_rgb + sun_c[None, None, :] * ((sun_disc * 0.95 + sun_halo) * sun_vis)[:, :, None],
+            0.0,
+            1.0,
+        )
+
+    # Nighttime Glowing Crescent Moon + Halo
+    moon_x, moon_y = 0.26, 0.13
+    if night_w > 0.10:
+        mdx = (sky_x - moon_x) * geom.aspect
+        mdy = sky_y * geom.horizon_y - moon_y
+        mdist = np.hypot(mdx, mdy)
+        moon_disc = (mdist <= 0.028).astype(np.float32)
+        # Carve soft crescent bite
+        bite_d = np.hypot((sky_x - (moon_x + 0.011 / geom.aspect)) * geom.aspect, sky_y * geom.horizon_y - (moon_y - 0.005))
+        crescent = np.clip(moon_disc - (bite_d <= 0.023).astype(np.float32), 0.0, 1.0)
+        moon_halo = np.exp(-((mdist / 0.11) ** 2)) * 0.28
+        moon_col = np.array([0.94, 0.96, 1.00], dtype=np.float32)[None, None, :]
+        sky_rgb = np.clip(
+            sky_rgb + moon_col * ((crescent * 0.95 + moon_halo) * night_w)[:, :, None],
+            0.0,
+            1.0,
+        )
+
+    # Daytime Flying Birds (visible during Day, fading at Dusk)
+    active_birds = 0
+    if day_w > 0.22:
+        bird_col = np.array([0.12, 0.15, 0.20], dtype=np.float32) * (0.75 + 0.25 * day_w)
+        for bi in range(particles.n_birds):
+            bx_n = float(particles.bd_x[bi])
+            by_n = float(particles.bd_y[bi])
+            if 0.02 <= bx_n <= 0.96 and 0.04 <= by_n <= 0.38:
+                ix = int(round(bx_n * (pw - 1)))
+                iy = int(round(by_n * (ph - 1)))
+                flap = int(round(math.sin(t * 7.5 + float(particles.bd_phase[bi]))))
+                active_birds += 1
+                for dx, dy in ((0, 0), (-1, -flap), (1, -flap)):
+                    px_b, py_b = ix + dx, iy + dy
+                    if 0 <= px_b < pw and 0 <= py_b < h_row:
+                        sky_rgb[py_b, px_b] = sky_rgb[py_b, px_b] * (1.0 - day_w) + bird_col * day_w
 
     buf[:h_row, :] = sky_rgb
 
@@ -860,8 +1145,8 @@ def render_frame(
     # ------------------------------------------------------------------
     shore_sub = geom.shore_mask[:h_row, :]
     fol_sub = geom.shore_foliage_mask[:h_row, :]
-    shore_col = p["shore_color"] * 0.82 + p["sky_horizon"] * 0.18
-    fol_col = p["shore_foliage"] * 0.85 + p["sky_horizon"] * 0.15
+    shore_col = (p["shore_color"] * ambient_mul) * 0.82 + sky_hor_col * 0.18
+    fol_col = (p["shore_foliage"] * ambient_mul) * 0.85 + sky_hor_col * 0.15
     fol_var = (0.86 + 0.28 * np.sin(sky_x * 85.0) * np.cos(sky_y * 42.0))[:, :, None]
 
     buf[:h_row, :] = np.where(shore_sub[:, :, None], shore_col[None, None, :], buf[:h_row, :])
@@ -870,7 +1155,7 @@ def render_frame(
     )
 
     # ------------------------------------------------------------------
-    # 3. Shimmering Lake Water (Reflections + Sun Shimmer + Christmas Glint + Sparkles)
+    # 3. Shimmering Lake Water (Day Sun & Night Moon/Stars/Aurora Reflections)
     # ------------------------------------------------------------------
     wy = geom.y_grid[h_row:, :]
     wx = geom.x_grid[h_row:, :]
@@ -894,19 +1179,25 @@ def render_frame(
         np.round((wx + ripple_dx) * (pw - 1)).astype(np.int32), 0, pw - 1
     )
 
-    reflected = buf[src_iy, src_ix] * p["water_reflect_tint"][None, None, :]
+    refl_tint = p["water_reflect_tint"] * day_w + np.array([0.82, 0.88, 0.98], dtype=np.float32) * night_w
+    reflected = buf[src_iy, src_ix] * refl_tint[None, None, :]
     water_base = (
         p["water_shallow"][None, None, :] * (1.0 - w_depth[:, :, None])
         + p["water_deep"][None, None, :] * w_depth[:, :, None]
-    )
-    fresnel = (float(p["reflect_strength"]) * (0.82 - 0.45 * w_depth))[:, :, None]
+    ) * ambient_mul[None, None, :]
+    # Reflections remain vivid at both Day and Night!
+    refl_base_str = float(p["reflect_strength"]) * (1.0 - 0.1 * night_w) + 0.72 * night_w
+    fresnel = (refl_base_str * (0.85 - 0.42 * w_depth))[:, :, None]
     water_rgb = water_base * (1.0 - fresnel) + reflected * fresnel
 
-    sun_glare_x = np.exp(-(((wx - 0.28) / 0.16) ** 2))
+    # Sun reflection path in Day, Moon reflection path at Night
+    glare_cx = sx * day_w + moon_x * night_w
+    sun_glare_x = np.exp(-(((wx - glare_cx) / 0.14) ** 2))
     sun_glare_y = np.exp(-(((w_depth - 0.50) / 0.36) ** 2))
     wave_bars = 0.55 + 0.45 * np.sin(wy * 115.0 - t * 3.2 + wx * 10.0)
-    glare_strength = (0.10 + 0.42 * float(p["sparkle_weight"])) * sun_glare_x * sun_glare_y * wave_bars
-    water_rgb += p["sparkle_color"][None, None, :] * glare_strength[:, :, None]
+    glare_col = p["sparkle_color"] * day_w + np.array([0.88, 0.93, 1.00], dtype=np.float32) * night_w
+    glare_strength = (0.12 + 0.38 * max(float(p["sparkle_weight"]), 0.75 * night_w)) * sun_glare_x * sun_glare_y * wave_bars
+    water_rgb += glare_col[None, None, :] * glare_strength[:, :, None]
 
     xmas_w = float(p["christmas_weight"])
     if xmas_w > 0.04:
@@ -914,16 +1205,18 @@ def render_frame(
         xmas_refl_y = np.exp(-(((w_depth - 0.65) / 0.30) ** 2))
         warm_wave = 0.5 + 0.5 * np.sin(wy * 95.0 - t * 2.8 + wx * 18.0)
         warm_col = np.array([1.00, 0.72, 0.32], dtype=np.float32)[None, None, :]
-        water_rgb += warm_col * ((xmas_refl_x * xmas_refl_y * warm_wave * xmas_w * 0.22)[:, :, None])
+        # Christmas reflection shines even brighter at night
+        water_rgb += warm_col * ((xmas_refl_x * xmas_refl_y * warm_wave * xmas_w * (0.20 + 0.22 * night_w))[:, :, None])
 
     crest = np.clip(np.sin(wy * 120.0 - t * 3.3 + wx * 13.0), 0.0, 1.0) ** 4
     water_rgb += (
-        p["sparkle_color"][None, None, :]
-        * (crest * (0.04 + 0.07 * float(p["sparkle_weight"])))[:, :, None]
+        glare_col[None, None, :]
+        * (crest * (0.04 + 0.07 * max(float(p["sparkle_weight"]), 0.6 * night_w)))[:, :, None]
     )
     buf[h_row:, :] = water_rgb
 
-    sparkle_weight = float(p["sparkle_weight"])
+    # Active Sparkles on Water Surface (Sun sparkles by day, Moonlight sparkles by night)
+    sparkle_weight = max(float(p["sparkle_weight"]), 0.55 * night_w)
     active_sparkles = 0
     if sparkle_weight > 0.02:
         twinkle = 0.5 + 0.5 * np.sin(t * particles.sp_speed + particles.sp_phase)
@@ -940,7 +1233,7 @@ def render_frame(
             bright = ((twinkle[vis][valid_sp] - 0.32) / 0.68).clip(0.35, 1.0)[:, None]
             active_sparkles = int(len(spx))
             buf[spy, spx] = np.clip(
-                buf[spy, spx] * 0.25 + p["sparkle_color"][None, :] * bright, 0.0, 1.0
+                buf[spy, spx] * 0.25 + glare_col[None, :] * bright, 0.0, 1.0
             )
 
     # ------------------------------------------------------------------
@@ -961,7 +1254,7 @@ def render_frame(
 
     total_shadow = np.clip(geom.pine_shadow * 0.72, 0.0, 0.75)
 
-    dapple_amt = float(p["dapple_strength"])
+    dapple_amt = float(p["dapple_strength"]) * day_w
     if dapple_amt > 0.01:
         swaying_dapple = np.clip(
             geom.dapple_field + 0.14 * np.sin(t * 1.2 + geom.x_grid * 9.0), 0.0, 1.0
@@ -985,6 +1278,8 @@ def render_frame(
         alpha_f = (leaf_speck.astype(np.float32) * fallen_amt * 0.85)[:, :, None]
         bank_rgb = bank_rgb * (1.0 - alpha_f) + fallen_col * alpha_f
 
+    bank_rgb = bank_rgb * ambient_mul[None, None, :]
+
     snow_cov = float(p["snow_cover"])
     if snow_cov > 0.01:
         snow_shade = np.clip(
@@ -998,10 +1293,11 @@ def render_frame(
         snow_rgb = (
             snow_rgb * (1.0 - w_shadow[:, :, None])
             + p["bank_shadow"][None, None, :] * w_shadow[:, :, None]
-        )
+        ) * ambient_mul[None, None, :]
+
         if xmas_w > 0.04:
             pool_d = np.hypot((geom.x_grid - geom.tree_cx) * geom.aspect, (geom.y_grid - 0.78) * 1.8)
-            pool_glow = np.exp(-((pool_d / 0.17) ** 2)) * (0.28 * xmas_w)
+            pool_glow = np.exp(-((pool_d / 0.18) ** 2)) * ((0.26 + 0.22 * night_w) * xmas_w)
             snow_rgb = np.clip(
                 snow_rgb + np.array([1.0, 0.82, 0.42], dtype=np.float32)[None, None, :] * pool_glow[:, :, None],
                 0.0,
@@ -1012,16 +1308,17 @@ def render_frame(
     buf[b_mask] = np.clip(bank_rgb[b_mask], 0.0, 1.0)
 
     shore_edge = (np.abs(geom.y_grid - geom.bank_top_y) < (1.2 / ph)) & (geom.x_grid < 0.66)
-    buf[shore_edge] = np.clip(buf[shore_edge] * 0.65 + p["bank_highlight"] * 0.42, 0.0, 1.0)
+    buf[shore_edge] = np.clip(buf[shore_edge] * 0.65 + (p["bank_highlight"] * ambient_mul) * 0.42, 0.0, 1.0)
+
+    _draw_ground_details(buf, geom, p, ambient_mul)
 
     # ------------------------------------------------------------------
-    # 5. Volumetric Diagonal Sunbeams (Summer / Spring / Autumn)
+    # 5. Daytime Volumetric Sunbeams
     # ------------------------------------------------------------------
-    sb_strength = float(p["sunbeam_strength"])
+    sb_strength = float(p["sunbeam_strength"]) * day_w
     if sb_strength > 0.01:
-        sx, sy = p["sun_pos"]
         fdx = (geom.x_grid - sx) * geom.aspect
-        fdy = geom.y_grid - sy
+        fdy = geom.y_grid - sun_y_eff
         fdist = np.hypot(fdx, fdy)
         beam_axis = (fdx * 0.78 - fdy * 0.62) * 14.0
         ray = (
@@ -1042,7 +1339,7 @@ def render_frame(
     # 6. Bunny & Rabbit Hole on Foreground Meadow
     # ------------------------------------------------------------------
     bunny_status = _draw_bunny_and_hole(
-        buf, geom, t, float(p["winter_burrow"]), snow_cov
+        buf, geom, t, float(p["winter_burrow"]), snow_cov, ambient_mul
     )
 
     # ------------------------------------------------------------------
@@ -1051,7 +1348,7 @@ def render_frame(
     bark_rgb = (
         p["trunk_dark"][None, None, :] * (1.0 - geom.bark_shade[:, :, None])
         + p["trunk_light"][None, None, :] * geom.bark_shade[:, :, None]
-    )
+    ) * ambient_mul[None, None, :]
     buf[geom.wood_mask] = bark_rgb[geom.wood_mask]
 
     pine_rgb = (
@@ -1065,8 +1362,9 @@ def render_frame(
             pine_rgb * (1.0 - tip_s * 0.65) + p["pine_tip"][None, None, :] * (tip_s * 0.65),
             pine_rgb,
         )
+    pine_rgb = pine_rgb * ambient_mul[None, None, :]
     if snow_cov > 0.04:
-        snow_needle_col = np.array([0.93, 0.96, 1.00], dtype=np.float32)[None, None, :]
+        snow_needle_col = (np.array([0.93, 0.96, 1.00], dtype=np.float32) * ambient_mul)[None, None, :]
         pine_rgb = np.where(
             geom.pine_snow_mask[:, :, None],
             pine_rgb * (1.0 - 0.82 * snow_cov) + snow_needle_col * (0.82 * snow_cov),
@@ -1076,7 +1374,7 @@ def render_frame(
     buf[geom.pine_mask] = pine_rgb[geom.pine_mask]
 
     # ------------------------------------------------------------------
-    # 8. Christmas Tree Transformation in Winter (Garland, Lights, Star, Grounded Gifts)
+    # 8. Christmas Tree Lights, Star & Gifts (Emissive lights pop at Night!)
     # ------------------------------------------------------------------
     active_lights = 0
     if xmas_w > 0.03:
@@ -1084,7 +1382,7 @@ def render_frame(
         gy = np.round(geom.garland_y * (ph - 1)).astype(np.int32)
         g_ok = (gx >= 0) & (gx < pw) & (gy >= 0) & (gy < ph)
         gx, gy = gx[g_ok], gy[g_ok]
-        tinsel_col = np.array([0.88, 0.76, 0.34], dtype=np.float32)
+        tinsel_col = np.array([0.88, 0.76, 0.34], dtype=np.float32) * (0.55 + 0.45 * day_w)
         buf[gy, gx] = buf[gy, gx] * (1.0 - 0.55 * xmas_w) + tinsel_col * (0.55 * xmas_w)
 
         pulse = 0.5 + 0.5 * np.sin(t * geom.bulb_speed + geom.bulb_phase)
@@ -1098,7 +1396,7 @@ def render_frame(
             b_cols = CHRISTMAS_BULB_COLORS[geom.bulb_cidx[lit_mask][b_ok]]
             b_amp = (0.45 + 0.55 * pulse[lit_mask][b_ok])[:, None] * xmas_w
 
-            halo = b_cols * b_amp * 0.36
+            halo = b_cols * b_amp * (0.36 + 0.18 * night_w)
             for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
                 buf[by + dy, bx + dx] = np.clip(buf[by + dy, bx + dx] + halo, 0.0, 1.0)
             buf[by, bx] = np.clip(
@@ -1107,59 +1405,56 @@ def render_frame(
                 1.0,
             )
 
-        # Glowing Golden Star Topper at Apex
         st_x, st_y = geom.star_pos
         sdx_s = (geom.x_grid - st_x) * geom.aspect
         sdy_s = geom.y_grid - st_y
         s_dist = np.hypot(sdx_s, sdy_s)
-        star_glow = np.exp(-((s_dist / 0.036) ** 2)) * 0.70
+        star_glow = np.exp(-((s_dist / 0.038) ** 2)) * (0.70 + 0.20 * night_w)
         cross_ray = (
-            np.exp(-((np.abs(sdx_s) / 0.006) ** 2)) * np.exp(-((np.abs(sdy_s) / 0.032) ** 2))
-            + np.exp(-((np.abs(sdy_s) / 0.006) ** 2)) * np.exp(-((np.abs(sdx_s) / 0.032) ** 2))
+            np.exp(-((np.abs(sdx_s) / 0.006) ** 2)) * np.exp(-((np.abs(sdy_s) / 0.034) ** 2))
+            + np.exp(-((np.abs(sdy_s) / 0.006) ** 2)) * np.exp(-((np.abs(sdx_s) / 0.034) ** 2))
         )
         star_twinkle = 0.85 + 0.15 * math.sin(t * 4.2)
         star_intensity = np.clip((star_glow + cross_ray * 0.95) * xmas_w * star_twinkle, 0.0, 1.0)
         star_col = np.array([1.00, 0.92, 0.42], dtype=np.float32)[None, None, :]
         buf = np.clip(buf + star_col * star_intensity[:, :, None], 0.0, 1.0)
 
-        # Grounded Gift Boxes resting firmly on the snowbank around the trunk base
         for x0, y0, x1, y1, bcol, rcol in geom.gifts:
             ix0 = max(0, int(round(x0 * (pw - 1))))
             ix1 = min(pw - 1, int(round(x1 * (pw - 1))))
             iy0 = max(0, int(round(y0 * (ph - 1))))
             iy1 = min(ph - 1, int(round(y1 * (ph - 1))))
             if ix1 > ix0 and iy1 > iy0:
-                # 1px ground shadow directly beneath the box
+                gift_lit = 0.60 + 0.40 * day_w
                 if iy1 < ph:
                     buf[iy1 : iy1 + 1, ix0:ix1] *= 1.0 - 0.35 * xmas_w
                 buf[iy0:iy1, ix0:ix1] = (
-                    buf[iy0:iy1, ix0:ix1] * (1.0 - xmas_w) + bcol * xmas_w
+                    buf[iy0:iy1, ix0:ix1] * (1.0 - xmas_w) + (bcol * gift_lit) * xmas_w
                 )
                 mid_x = (ix0 + ix1) // 2
                 mid_y = (iy0 + iy1) // 2
                 buf[iy0:iy1, mid_x : mid_x + 1] = (
-                    buf[iy0:iy1, mid_x : mid_x + 1] * (1.0 - xmas_w) + rcol * xmas_w
+                    buf[iy0:iy1, mid_x : mid_x + 1] * (1.0 - xmas_w) + (rcol * gift_lit) * xmas_w
                 )
                 buf[mid_y : mid_y + 1, ix0:ix1] = (
-                    buf[mid_y : mid_y + 1, ix0:ix1] * (1.0 - xmas_w) + rcol * xmas_w
+                    buf[mid_y : mid_y + 1, ix0:ix1] * (1.0 - xmas_w) + (rcol * gift_lit) * xmas_w
                 )
-                # Tiny ribbon bow peeking 1px above box center
                 if iy0 >= 1:
                     bx_l = max(0, mid_x - 1)
                     bx_r = min(pw, mid_x + 2)
                     buf[iy0 - 1 : iy0, bx_l:bx_r] = (
-                        buf[iy0 - 1 : iy0, bx_l:bx_r] * (1.0 - xmas_w) + rcol * xmas_w
+                        buf[iy0 - 1 : iy0, bx_l:bx_r] * (1.0 - xmas_w) + (rcol * gift_lit) * xmas_w
                     )
 
     # ------------------------------------------------------------------
-    # 9. Seasonal Weather Particles
+    # 9. Seasonal Weather Particles (Fireflies glow brighter at Dusk/Night!)
     # ------------------------------------------------------------------
     active_weather = 0
 
-    ff_w = float(p["firefly_weight"])
+    ff_w = float(p["firefly_weight"]) * (0.65 + 0.55 * night_w + 0.25 * twilight_w)
     if ff_w > 0.04:
         pulse = 0.5 + 0.5 * np.sin(t * 3.4 + particles.ff_phase)
-        vis = pulse > (1.0 - 0.85 * ff_w)
+        vis = pulse > (1.0 - min(0.95, 0.80 * ff_w))
         if np.any(vis):
             fx = np.round(particles.ff_x[vis] * (pw - 1)).astype(np.int32)
             fy = np.round(particles.ff_y[vis] * (ph - 1)).astype(np.int32)
@@ -1179,9 +1474,9 @@ def render_frame(
         lx_p, ly_p = lx_p[ok], ly_p[ok]
         tints = particles.lf_tint[:count][ok][:, None]
         active_weather += int(len(lx_p))
-        col_a = np.array([0.96, 0.48, 0.12], dtype=np.float32)[None, :]
-        col_b = np.array([0.86, 0.18, 0.12], dtype=np.float32)[None, :]
-        col_c = np.array([1.00, 0.78, 0.20], dtype=np.float32)[None, :]
+        col_a = np.array([0.96, 0.48, 0.12], dtype=np.float32)[None, :] * ambient_mul[None, :]
+        col_b = np.array([0.86, 0.18, 0.12], dtype=np.float32)[None, :] * ambient_mul[None, :]
+        col_c = np.array([1.00, 0.78, 0.20], dtype=np.float32)[None, :] * ambient_mul[None, :]
         l_col = np.where(
             tints < 0.5,
             col_a * (1.0 - tints * 2) + col_b * (tints * 2),
@@ -1197,7 +1492,7 @@ def render_frame(
         ok_b = (bx_s >= 0) & (bx_s < pw) & (by_s >= 0) & (by_s < ph)
         bx_s, by_s = bx_s[ok_b], by_s[ok_b]
         active_weather += int(len(bx_s))
-        snow_bg_col = np.array([0.90, 0.94, 1.00], dtype=np.float32)
+        snow_bg_col = np.array([0.90, 0.94, 1.00], dtype=np.float32) * (0.72 + 0.28 * day_w)
         buf[by_s, bx_s] = np.clip(buf[by_s, bx_s] * 0.25 + snow_bg_col * 0.75, 0.0, 1.0)
 
         n_fg = max(1, int(round(particles.n_snow_fg * sn_w)))
@@ -1206,7 +1501,7 @@ def render_frame(
         ok_f = (fx_s >= 0) & (fx_s < pw - 1) & (fy_s >= 0) & (fy_s < ph - 1)
         fx_s, fy_s = fx_s[ok_f], fy_s[ok_f]
         active_weather += int(len(fx_s))
-        snow_fg_col = np.array([1.00, 1.00, 1.00], dtype=np.float32)
+        snow_fg_col = np.array([1.00, 1.00, 1.00], dtype=np.float32) * (0.78 + 0.22 * day_w)
         buf[fy_s, fx_s] = snow_fg_col
         buf[fy_s, fx_s + 1] = snow_fg_col
         buf[fy_s + 1, fx_s] = snow_fg_col
@@ -1221,22 +1516,26 @@ def render_frame(
         px_p, py_p = px_p[ok], py_p[ok]
         pt_t = particles.pt_tint[:count][ok][:, None]
         active_weather += int(len(px_p))
-        pink = np.array([1.00, 0.72, 0.86], dtype=np.float32)[None, :]
-        white = np.array([1.00, 0.95, 0.98], dtype=np.float32)[None, :]
+        pink = np.array([1.00, 0.72, 0.86], dtype=np.float32)[None, :] * (0.72 + 0.28 * day_w)
+        white = np.array([1.00, 0.95, 0.98], dtype=np.float32)[None, :] * (0.72 + 0.28 * day_w)
         buf[py_p, px_p] = pink * (1.0 - pt_t) + white * pt_t
 
     np.clip(buf, 0.0, 1.0, out=buf)
 
-    meta = {
+    meta: Dict[str, object] = {
         "sparkles": active_sparkles,
         "weather_particles": active_weather,
         "lights": active_lights,
+        "birds": active_birds,
+        "stars": active_stars,
+        "aurora": float(aurora_str),
+        "tod": tod_label,
         "bunny_status": bunny_status,
     }
     return buf, meta
 
 
-def encode_frame_halfblock(buf, quant_step = 12):
+def encode_frame_halfblock(buf: np.ndarray, quant_step: int = 12) -> str:
     ph, pw, _ = buf.shape
     if ph % 2 == 1:
         buf = buf[:-1]
@@ -1251,7 +1550,7 @@ def encode_frame_halfblock(buf, quant_step = 12):
     top_rows = rgb_u8[0::2].tolist()
     bot_rows = rgb_u8[1::2].tolist()
 
-    parts = ["\033[H"]
+    parts: List[str] = ["\033[H"]
     append = parts.append
     last_fg = (-1, -1, -1)
     last_bg = (-1, -1, -1)
@@ -1287,8 +1586,8 @@ def encode_frame_halfblock(buf, quant_step = 12):
 
 
 def encode_frame_typo(
-    buf, ramp = UNICODE_RAMP, quant_step = 12
-):
+    buf: np.ndarray, ramp: str = UNICODE_RAMP, quant_step: int = 12
+) -> str:
     lum = 0.2126 * buf[:, :, 0] + 0.7152 * buf[:, :, 1] + 0.0722 * buf[:, :, 2]
     ramp_len = len(ramp)
     idx_f = np.power(np.clip(lum, 0.0, 1.0), 0.85) * (ramp_len - 1)
@@ -1309,7 +1608,7 @@ def encode_frame_typo(
     bg_rows = bg_u8.tolist()
     idx_rows = idx.tolist()
 
-    parts = ["\033[H"]
+    parts: List[str] = ["\033[H"]
     append = parts.append
     last_fg = (-1, -1, -1)
     last_bg = (-1, -1, -1)
@@ -1341,17 +1640,15 @@ def encode_frame_typo(
 
 
 def format_hud(
-    pw,
-    cycle_phase,
-    sparkles,
-    weather_particles,
-    lights,
-    bunny_status,
-    fps,
-    paused,
-    auto_cycle,
-    style,
-):
+    pw: int,
+    cycle_phase: float,
+    meta: Dict[str, object],
+    fps: float,
+    paused: bool,
+    auto_cycle: bool,
+    auto_day_night: bool,
+    style: str,
+) -> str:
     idx_a, idx_b, blend_t, _ = compute_season_blend(cycle_phase)
     name_a = SEASON_NAMES[idx_a]
     name_b = SEASON_NAMES[idx_b]
@@ -1371,21 +1668,32 @@ def format_hud(
     if paused:
         flags.append("PAUSED")
     if not auto_cycle:
-        flags.append("LOCKED")
+        flags.append("SLOCK")
+    if not auto_day_night:
+        flags.append("TLOCK")
     flag_str = f" [{','.join(flags)}]" if flags else ""
 
-    lights_str = f" | Lights: {lights:2d}" if lights > 0 else ""
+    lights = int(meta["lights"])
+    aurora = float(meta["aurora"])
+    extras = []
+    if lights > 0:
+        extras.append(f"Lights:{lights:2d}")
+    if aurora > 0.2:
+        extras.append("Aurora")
+    extra_str = f" | {' '.join(extras)}" if extras else ""
 
     left = (
-        f" Pine: {season_label}{flag_str} | "
-        f"Sparkles: {sparkles:2d} | {particle_name}: {weather_particles:2d}{lights_str} | "
-        f"Bunny: {bunny_status} | FPS: {fps:4.1f}"
+        f" Pine: {season_label} ({meta['tod']}){flag_str} | "
+        f"Sparkles: {int(meta['sparkles']):2d} | {particle_name}: {int(meta['weather_particles']):2d}"
+        f"{extra_str} | Bunny: {meta['bunny_status']} | FPS: {fps:4.1f}"
     )
-    right = f"[1-4] Season [M] {style} [Space] Pause [C] Auto [Q] Quit "
+    right = f"[1-4] Season [N] Day/Night [D] Cycle [M] {style} [Space] Pause [C] Auto [Q] Quit "
+    short_right = "[1-4] [N] Day/Night [D] Cycle [M] [Space] [C] [Q] "
 
     if len(left) + len(right) + 1 <= pw:
-        spacer = " " * (pw - len(left) - len(right))
-        line = left + spacer + right
+        line = left + (" " * (pw - len(left) - len(right))) + right
+    elif len(left) + len(short_right) + 1 <= pw:
+        line = left + (" " * (pw - len(left) - len(short_right))) + short_right
     else:
         line = left[:pw].ljust(pw)
 
@@ -1395,14 +1703,14 @@ def format_hud(
 class TerminalSession:
     """Handles VT100 enabling on Windows, non-blocking key input, and clean teardown."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._is_win = os.name == "nt"
         self._orig_termios = None
-        self._stdin_fd = None
+        self._stdin_fd: Optional[int] = None
         self._win_handle = None
         self._win_orig_mode = None
 
-    def __enter__(self):
+    def __enter__(self) -> "TerminalSession":
         if hasattr(sys.stdout, "reconfigure"):
             try:
                 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -1411,7 +1719,7 @@ class TerminalSession:
 
         if self._is_win:
             try:
-                kernel32 = ctypes.windll.kernel32
+                kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
                 handle = kernel32.GetStdHandle(-11)
                 mode = ctypes.c_uint32()
                 if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
@@ -1436,13 +1744,13 @@ class TerminalSession:
         sys.stdout.flush()
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         sys.stdout.write("\033[0m\033[?25h\n")
         sys.stdout.flush()
 
         if self._is_win and self._win_handle is not None and self._win_orig_mode is not None:
             try:
-                ctypes.windll.kernel32.SetConsoleMode(
+                ctypes.windll.kernel32.SetConsoleMode(  # type: ignore[attr-defined]
                     self._win_handle, self._win_orig_mode
                 )
             except Exception:
@@ -1457,7 +1765,7 @@ class TerminalSession:
             except Exception:
                 pass
 
-    def poll_key(self):
+    def poll_key(self) -> Optional[str]:
         if self._is_win:
             import msvcrt
 
@@ -1484,8 +1792,8 @@ class TerminalSession:
 
 
 def run_headless_test(
-    pw, ph, frames, ramp, style
-):
+    pw: int, ph: int, frames: int, ramp: str, style: str
+) -> int:
     halfblock = style == "block"
     pixel_h = ph * 2 if halfblock else ph
     geom = SceneGeometry(pixel_h, pw, halfblock=halfblock)
@@ -1494,9 +1802,11 @@ def run_headless_test(
 
     for i in range(frames):
         cycle_phase = (i / max(frames, 1)) * 4.0
+        day_phase = (i / max(frames, 1)) * 2.0  # 2 full day/night loops across the year
+        night_w, _, _ = compute_day_night_weights(day_phase)
         t = i * (1.0 / 30.0)
-        particles.step(1.0 / 30.0, t)
-        buf, meta = render_frame(geom, particles, t, cycle_phase)
+        particles.step(1.0 / 30.0, t, night_w)
+        buf, meta = render_frame(geom, particles, t, cycle_phase, day_phase)
         assert buf.shape == (pixel_h, pw, 3), f"Unexpected shape: {buf.shape}"
         assert buf.dtype == np.float32, f"Unexpected dtype: {buf.dtype}"
         assert not np.isnan(buf).any(), "NaN detected in pixel buffer"
@@ -1510,15 +1820,40 @@ def run_headless_test(
         _ = format_hud(
             pw,
             cycle_phase,
-            int(meta["sparkles"]),
-            int(meta["weather_particles"]),
-            int(meta["lights"]),
-            str(meta["bunny_status"]),
+            meta,
             30.0,
             paused=False,
             auto_cycle=True,
+            auto_day_night=True,
             style=style,
         )
+
+    feature_particles = ParticleSystem()
+    day_buf, day_meta = render_frame(geom, feature_particles, 0.0, 0.0, 0.0)
+    assert int(day_meta["birds"]) > 0, "Daytime birds were not rendered"
+
+    night_buf, night_meta = render_frame(geom, feature_particles, 0.0, 0.0, 0.5)
+    assert int(night_meta["stars"]) > 0, "Night stars were not rendered"
+    assert not np.array_equal(
+        day_buf[geom.horizon_row :], night_buf[geom.horizon_row :]
+    ), "Day and night lake reflections did not differ"
+
+    _, winter_night_meta = render_frame(geom, feature_particles, 0.0, 2.0, 0.5)
+    assert float(winter_night_meta["aurora"]) > 0.9, "Winter night aurora was not enabled"
+
+    clear_particles = ParticleSystem()
+    feature_particles = ParticleSystem()
+    feature_particles.meteors[0]["cooldown"] = 0.0
+    feature_particles.step(0.01, 0.01, 1.0)
+    clear_particles.step(0.01, 0.01, 1.0)
+    assert feature_particles.meteors[0]["active"] > 0.5, "Shooting star did not spawn at night"
+    feature_particles.step(0.1, 0.11, 1.0)
+    clear_particles.step(0.1, 0.11, 1.0)
+    meteor_buf, _ = render_frame(geom, feature_particles, 0.11, 2.0, 0.5)
+    clear_buf, _ = render_frame(geom, clear_particles, 0.11, 2.0, 0.5)
+    assert not np.array_equal(
+        meteor_buf[: geom.horizon_row], clear_buf[: geom.horizon_row]
+    ), "Shooting star was not rendered"
 
     elapsed = time.perf_counter() - t0
     gen_fps = frames / max(elapsed, 1e-6)
@@ -1529,9 +1864,9 @@ def run_headless_test(
     return 0
 
 
-def parse_args():
+def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Procedural TrueColor lakeside pine & Christmas tree terminal animation with meadow bunny."
+        description="Procedural TrueColor lakeside pine & Christmas tree animation with day/night cycle."
     )
     parser.add_argument("--width", type=int, default=0, help="Fixed terminal columns (0 = auto-detect)")
     parser.add_argument("--height", type=int, default=0, help="Fixed terminal rows (0 = auto-detect)")
@@ -1543,11 +1878,24 @@ def parse_args():
         help="Full Summer->Autumn->Winter->Spring loop duration in seconds (default: 52)",
     )
     parser.add_argument(
+        "--day-seconds",
+        type=float,
+        default=28.0,
+        help="Full Day->Dusk->Night->Dawn loop duration in seconds (default: 28)",
+    )
+    parser.add_argument(
         "--season",
         type=str,
         choices=["summer", "autumn", "winter", "spring"],
         default=None,
         help="Start in a specific season (locks auto-cycle unless C is pressed)",
+    )
+    parser.add_argument(
+        "--time",
+        type=str,
+        choices=["auto", "day", "night"],
+        default="auto",
+        help="Start in auto day/night cycle, locked day, or locked night (default: auto)",
     )
     parser.add_argument(
         "--style",
@@ -1566,12 +1914,12 @@ def parse_args():
         type=int,
         default=0,
         metavar="N",
-        help="Run N headless frames across all seasons and exit with performance report",
+        help="Run N headless frames across all seasons and day/night phases",
     )
     return parser.parse_args()
 
 
-def main():
+def main() -> int:
     args = parse_args()
     ramp = ASCII_RAMP if args.ascii else UNICODE_RAMP
     style = args.style
@@ -1598,9 +1946,22 @@ def main():
         cycle_phase = 0.0
         auto_cycle = True
 
+    if args.time == "day":
+        day_phase = 0.0
+        auto_day_night = False
+    elif args.time == "night":
+        day_phase = 0.5
+        auto_day_night = False
+    else:
+        day_phase = 0.0
+        auto_day_night = True
+
     paused = False
     target_phase = cycle_phase
     gliding = False
+
+    target_day = day_phase
+    gliding_day = False
 
     sim_t = 0.0
     target_dt = 1.0 / max(args.fps, 1.0)
@@ -1639,6 +2000,15 @@ def main():
                     elif k == "c":
                         auto_cycle = not auto_cycle
                         gliding = False
+                    elif k == "d":
+                        auto_day_night = not auto_day_night
+                        gliding_day = False
+                    elif k == "n":
+                        # Toggle smoothly between Day (0.0) and Night (0.5)
+                        night_now, _, _ = compute_day_night_weights(day_phase)
+                        target_day = 0.0 if night_now >= 0.5 else 0.5
+                        auto_day_night = False
+                        gliding_day = True
                     elif k == "m":
                         style = "typo" if style == "block" else "block"
                         halfblock = style == "block"
@@ -1653,9 +2023,11 @@ def main():
                         auto_cycle = False
                         gliding = True
 
+                night_w, _, _ = compute_day_night_weights(day_phase)
                 if not paused:
                     sim_t += real_dt
-                    particles.step(real_dt, sim_t)
+                    particles.step(real_dt, sim_t, night_w)
+
                     if gliding:
                         diff = target_phase - cycle_phase
                         if diff > 2.0:
@@ -1672,7 +2044,23 @@ def main():
                             cycle_phase + (4.0 / max(args.cycle_seconds, 4.0)) * real_dt
                         ) % 4.0
 
-                buf, meta = render_frame(geom, particles, sim_t, cycle_phase)
+                    if gliding_day:
+                        ddiff = target_day - day_phase
+                        if ddiff > 0.5:
+                            ddiff -= 1.0
+                        elif ddiff < -0.5:
+                            ddiff += 1.0
+                        if abs(ddiff) < 0.01:
+                            day_phase = target_day
+                            gliding_day = False
+                        else:
+                            day_phase = (day_phase + ddiff * min(1.0, real_dt * 3.5)) % 1.0
+                    elif auto_day_night:
+                        day_phase = (
+                            day_phase + real_dt / max(args.day_seconds, 4.0)
+                        ) % 1.0
+
+                buf, meta = render_frame(geom, particles, sim_t, cycle_phase, day_phase)
                 frame_str = (
                     encode_frame_halfblock(buf)
                     if halfblock
@@ -1681,13 +2069,11 @@ def main():
                 hud_str = format_hud(
                     pw=pw,
                     cycle_phase=cycle_phase,
-                    sparkles=int(meta["sparkles"]),
-                    weather_particles=int(meta["weather_particles"]),
-                    lights=int(meta["lights"]),
-                    bunny_status=str(meta["bunny_status"]),
+                    meta=meta,
                     fps=fps_ema,
                     paused=paused,
                     auto_cycle=auto_cycle,
+                    auto_day_night=auto_day_night,
                     style=style,
                 )
 
