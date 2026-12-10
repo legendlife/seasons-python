@@ -1,9 +1,10 @@
 # Lakeside Seasons
 
-Two self-contained, procedural 24-bit TrueColor terminal animations rendered with NumPy. Both feature shimmering lake reflections and cycle continuously through **Summer -> Autumn -> Winter -> Spring**:
+Three self-contained, procedural 24-bit TrueColor terminal animations rendered with NumPy. The lakeside editions feature shimmering reflections and cycle through **Summer -> Autumn -> Winter -> Spring**:
 
 - `lakeside.py`: A lakeside weeping willow with a hanging wooden rope swing.
 - `lakeside_pine.py`: An evergreen pine, an animated meadow bunny, and a rabbit hole. Spring and Summer add meadow flowers, mushrooms, and stones. Toggle between day and night to see daytime birds, night stars and shooting stars, moonlit lake reflections, and a Winter aurora. In Winter, the pine becomes a decorated Christmas tree with lights, a star, and gifts while the bunny retreats into its burrow.
+- `miata.py`: A front-facing NA Miata cruising a perspective road, with an automatic day/night cycle, pop-up headlights, occupants, and smoothly changing seasonal roadside scenery.
 
 ## Setup
 
@@ -11,6 +12,7 @@ Two self-contained, procedural 24-bit TrueColor terminal animations rendered wit
 pip install -r requirements.txt
 python lakeside.py        # Weeping willow lakeside edition
 python lakeside_pine.py   # Evergreen pine & Winter Christmas tree edition
+python miata.py           # Full-screen NA Miata road trip
 ```
 
 ## Terminal Recommendations
@@ -32,6 +34,7 @@ python lakeside_pine.py   # Evergreen pine & Winter Christmas tree edition
 | `C` | Toggle automatic seasonal cycle on/off |
 | `N` | Smoothly toggle between **Day** and **Night**, locking the time |
 | `D` | Toggle the automatic day/night cycle on/off |
+| `H` | Toggle the Miata's pop-up headlights manually |
 | `Space` | Pause / resume animation |
 | `Q` / `Esc` / `Ctrl+C` | Quit and restore terminal state |
 
@@ -44,4 +47,7 @@ python lakeside_pine.py --season winter
 python lakeside_pine.py --time night --day-seconds 28
 python lakeside.py --width 140 --height 42
 python lakeside_pine.py --headless-test 120
+python miata.py --style block --fps 35
+python miata.py --style typo --ascii --time night
+python miata.py --headless-test 120 --width 120 --height 36
 ```
